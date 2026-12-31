@@ -86,6 +86,11 @@ async function reserve(p,c,path){
  await go()
  const grid=p.locator(sel).first()
  if(!await grid.isVisible())await grid.waitFor({timeout:9000}).catch(()=>{})
+  if(!await grid.isVisible()){
+ const visible=await p.locator('body').innerText()
+ console.log(c,'access',/sign in|log ?in/i.test(visible)?'login page':/cloudflare|verify you are human|access denied|just a moment/i.test(visible)?'access challenge':'no grid')
+ if(tried&&!process.env.CR_EMAIL)throw Error('needs secrets')
+ }
  if(!await grid.isVisible()&&!tried){
  tried=true
  if(!await p.locator('input[type=password]').count()){
@@ -100,7 +105,7 @@ async function reserve(p,c,path){
  let last=-1
  for(let d=0;d<days;d++){
  if(d){if(!await btn('Next day').isEnabled())break;await btn('Next day').click()}
- await p.waitForFunction(s=>document.body.innerText.includes(s),label(d))
+ await p.waitForFunction(s=>new RegExp(s+'(?![0-9])').test(document.body.innerText),label(d))
  await pause(1000)
  await grid.waitFor()
  let cells=[],step=c==='Ajax'?0.5:1,seen=new Set()
