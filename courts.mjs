@@ -48,6 +48,35 @@ async function listings(p,c,path){
  assert(count>0)
  return [c,last<0?days-1:last,'partial']
 }
+async function swtc(p,c){
+ const base='https://members.swtc.ca',url=base+'/booking'
+ await p.goto(url,{waitUntil:'domcontentloaded'})
+ const buttons=p.locator('button[aria-label^="Court "]')
+ await p.locator('input[type=password],button[aria-label^="Court "]').first().waitFor()
+ if(!await buttons.count()){
+ if(!process.env.SWTC_EMAIL||!process.env.SWTC_PASSWORD)throw Error('needs secrets')
+ assert.equal(new URL(p.url()).origin,base)
+ const pass=p.locator('input[type=password]:visible').first()
+ await pass.waitFor()
+ await p.locator('input[type=email]:visible,input[type=text]:visible').first().fill(process.env.SWTC_EMAIL)
+ await pass.fill(process.env.SWTC_PASSWORD)
+ assert.equal(new URL(p.url()).origin,base)
+ await p.getByRole('button',{name:/^sign ?in$/i}).first().click()
+ await pass.waitFor({state:'hidden',timeout:18000})
+ }
+ for(let d=0;d<2;d++){
+ if(d)await p.goto(url+'?date='+date(d).toLocaleDateString('sv-SE'),{waitUntil:'domcontentloaded'})
+ await buttons.first().waitFor()
+ await p.getByRole('button',{name:new RegExp(label(d,'short')+', '+date(d).getFullYear())}).first().waitFor()
+ let cells=Array.from({length:20},()=>new Set())
+ for(let s of await buttons.evaluateAll(es=>es.map(e=>e.getAttribute('aria-label')))){
+ let a=s.match(/^Court (\d+), (\d+):(\d+) ([AP])M - Available$/i)
+ if(a)cells[a[1]-1].add(hour(...a.slice(2)))}
+ console.log('SWTC verified date',label(d),'court cells',await buttons.count())
+ merge(c,d,cells,1)
+ }
+ return [c,1,'checked']
+}
 const browser=await chromium.launch({channel:'chrome'})
 const context=await browser.newContext({timezoneId:'America/Toronto',locale:'en-CA',viewport:{width:1500,height:1050}})
 context.setDefaultTimeout(15000)
