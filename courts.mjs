@@ -75,7 +75,7 @@ async function swtc(p,c){
  for(let s of await buttons.evaluateAll(es=>es.map(e=>e.getAttribute('aria-label')))){
  let a=s.match(/^Court (\d+), (\d+):(\d+) ([AP])M - Available$/i)
  if(a)cells[a[1]-1].add(hour(...a.slice(2)))}
- merge(c,d,cells,1);last=d
+ console.log('SWTC verified date',label(d),'court cells',await buttons.count());merge(c,d,cells,1);last=d
  }
  return [c,last,'checked']
 }
@@ -83,11 +83,15 @@ async function reserve(p,c,path){
  const origin='https://app.courtreserve.com',url=origin+'/Online/Reservations/'+path
  const sel='[data-scheduler-scroll=body] > div > div > div'
  const go=()=>p.goto(url,{waitUntil:'domcontentloaded'})
- await go()
+ const response=await go()
  const grid=p.locator(sel).first()
  if(!await grid.isVisible())await grid.waitFor({timeout:9000}).catch(()=>{})
   if(!await grid.isVisible()){
  const visible=await p.locator('body').innerText()
+ const challenge=response?.headers()['cf-mitigated']==='challenge'
+ const blocked=challenge||/verify you are human|access denied|just a moment|you have been blocked|checking your browser/i.test(visible)
+ console.log(c,'HTTP',response?.status(),'challenge header',challenge,'verification text',blocked,'login field',await p.locator('input[type=password]').count())
+ if(blocked||response?.status()===403)throw Error('access restriction')
  console.log(c,'access',/sign in|log ?in/i.test(visible)?'login page':/cloudflare|verify you are human|access denied|just a moment/i.test(visible)?'access challenge':'no grid')
  if(tried&&!process.env.CR_EMAIL)throw Error('needs secrets')
  }
