@@ -21,11 +21,27 @@ jobs:
         with:
           persist-credentials: false
       - run: npm install --ignore-scripts --no-save playwright@1.56.1
-      - name: Check eight tennis calendars
+      - name: Test Supreme public guest calendar on setup
+        if: github.event_name == 'push' && github.event.head_commit.message == 'Verify three cloud feeds and test public guest calendar'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright'
+          const browser=await chromium.launch({channel:'chrome'})
+          const page=await browser.newPage({timezoneId:'America/Toronto'})
+          try {
+            const res=await page.goto('https://courtreserve.com/players/courts/ca/ontario/toronto/the-supreme-court-toronto/reserve',{waitUntil:'domcontentloaded'})
+            console.log('Public guest page',res.status())
+            await page.getByRole('button',{name:'1 hr',exact:true}).click({timeout:12000})
+            await page.getByText('Evening',{exact:true}).waitFor({timeout:12000})
+            await page.waitForTimeout(2500)
+            console.log('Guest times',await page.getByRole('button',{name:/[0-9]:[0-9]{2} [ap]/i}).count())
+          }catch{console.log('Guest times unavailable')}finally{await browser.close()}
+          JS
+      - name: Check SWTC, Tam Heather and RacquetGuys
         env:
           TZ: America/Toronto
-          CR_EMAIL: ${{ secrets.CR_EMAIL }}
-          CR_PASSWORD: ${{ secrets.CR_PASSWORD }}
           SWTC_EMAIL: ${{ secrets.SWTC_EMAIL }}
           SWTC_PASSWORD: ${{ secrets.SWTC_PASSWORD }}
         run: node courts.mjs
@@ -37,16 +53,17 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add snapshot.json
-          git commit -m 'Refresh eight tennis calendars'
+          git commit -m 'Update cloud court availability'
           git push origin HEAD:main
           gh api -X POST repos/$GITHUB_REPOSITORY/pages/builds || echo 'Checking deployment directly'
       - name: Verify both public snapshots
         run: |
           for url in https://gtatennis.pages.dev https://mashrukh.github.io/gtatennis; do
-            for i in {1..25}; do
-              curl -fsSL --max-time 12 "$url/snapshot.json?run=$GITHUB_RUN_ID-$i" -o /tmp/live && cmp -s snapshot.json /tmp/live && break
+            verified=false
+            for i in {1..30}; do
+              curl -fsSL --max-time 12 "$url/snapshot.json?run=$GITHUB_RUN_ID-$i" -o /tmp/live && cmp -s snapshot.json /tmp/live && { verified=true; break; }
               sleep 10
             done
-            cmp snapshot.json /tmp/live
+            test "$verified" = true
             echo "$url verified"
           done
