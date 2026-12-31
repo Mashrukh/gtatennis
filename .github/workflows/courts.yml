@@ -1,0 +1,52 @@
+name: Toronto court check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['courts.mjs', '.github/workflows/courts.yml']
+  schedule:
+    - cron: '15 8,11,14,17,20 * * *'
+      timezone: America/Toronto
+concurrency: court-refresh
+permissions:
+  contents: write
+  pages: write
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --ignore-scripts --no-save playwright@1.56.1
+      - name: Check eight tennis calendars
+        env:
+          TZ: America/Toronto
+          CR_EMAIL: ${{ secrets.CR_EMAIL }}
+          CR_PASSWORD: ${{ secrets.CR_PASSWORD }}
+          SWTC_EMAIL: ${{ secrets.SWTC_EMAIL }}
+          SWTC_PASSWORD: ${{ secrets.SWTC_PASSWORD }}
+        run: node courts.mjs
+      - name: Publish only validated snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add snapshot.json
+          git commit -m 'Refresh eight tennis calendars'
+          git push origin HEAD:main
+          gh api -X POST repos/$GITHUB_REPOSITORY/pages/builds || echo 'Checking deployment directly'
+      - name: Verify both public snapshots
+        run: |
+          for url in https://gtatennis.pages.dev https://mashrukh.github.io/gtatennis; do
+            for i in {1..25}; do
+              curl -fsSL --max-time 12 "$url/snapshot.json?run=$GITHUB_RUN_ID-$i" -o /tmp/live && cmp -s snapshot.json /tmp/live && break
+              sleep 10
+            done
+            cmp snapshot.json /tmp/live
+            echo "$url verified"
+          done
