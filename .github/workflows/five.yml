@@ -1,0 +1,48 @@
+name: Publish CourtReserve calendars
+on:
+  workflow_dispatch:
+    inputs:
+      grid:
+        description: 'Verified five-club grid (UTC minute then daily rows)'
+        required: true
+        type: string
+concurrency: court-refresh
+permissions:
+  contents: write
+  pages: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Validate club dates, evening coverage and intervals
+        env:
+          COURT_GRID: ${{ inputs.grid }}
+        run: node merge-courts.mjs publish
+      - name: Publish only snapshot.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add snapshot.json
+          git commit -m 'Refresh five CourtReserve calendars'
+          git push origin HEAD:main
+          gh api -X POST repos/$GITHUB_REPOSITORY/pages/builds || echo 'Checking live sites directly'
+      - name: Verify matching snapshots on both sites
+        run: |
+          for url in https://gtatennis.pages.dev https://mashrukh.github.io/gtatennis; do
+            verified=false
+            for i in {1..30}; do
+              curl -fsSL --max-time 10 "$url/snapshot.json?run=$GITHUB_RUN_ID-$i" -o /tmp/live && cmp -s snapshot.json /tmp/live && { verified=true; break; }
+              sleep 10
+            done
+            test "$verified" = true
+            echo "$url verified"
+          done
