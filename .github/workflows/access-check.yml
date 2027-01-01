@@ -1,0 +1,26 @@
+name: CourtReserve access check
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/access-check.yml']
+    branches: [main]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - name: Check public login page without credentials
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright'
+          const browser = await chromium.launch({channel:'chrome'})
+          try {
+            const page = await browser.newPage({timezoneId:'America/Toronto'})
+            const r = await page.goto('https://app.courtreserve.com/Online/Reservations/Index/10661',{waitUntil:'domcontentloaded'})
+            console.log('HTTP',r.status(),'Challenge',r.headers()['cf-mitigated']==='challenge')
+            if(r.ok()) await page.locator('input[type=password]:visible').waitFor({timeout:20000}).catch(()=>{})
+            console.log('Login available',await page.locator('input[type=password]:visible').count()>0)
+          } finally {await browser.close()}
+          JS
