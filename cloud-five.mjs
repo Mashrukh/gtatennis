@@ -34,10 +34,14 @@ const browser=await chromium.connectOverCDP('wss://api.cloudflare.com/client/v4/
 const timeout=setTimeout(()=>browser.close().catch(()=>{}),100000)
 try{
  const ctx=browser.contexts()[0]
- console.log('Connected to Cloudflare');const page=await ctx.newPage()
+ console.log('Connected to Cloudflare');const page=ctx.pages()[0]||await ctx.newPage()
+ page.on('response',r=>{if(r.request().isNavigationRequest())console.log('Navigation',r.status(),new URL(r.url()).hostname==='app.courtreserve.com')})
  await page.goto(urls[4],{waitUntil:'domcontentloaded'})
  const pwd=page.locator('input[type=password]:visible')
- await pwd.waitFor({timeout:15000})
+ await pwd.waitFor({timeout:25000}).catch(async err=>{
+ console.log('Page state',await page.evaluate(()=>[document.readyState,document.body.innerText.length,Array.from(document.querySelectorAll('input')).map(e=>e.type),document.querySelectorAll('iframe').length,/verify you are human|just a moment|access denied|blocked/i.test(document.title+document.body.innerText),/log in|sign in/i.test(document.body.innerText)]))
+ throw err
+ })
  assert.equal(new URL(page.url()).origin,origin)
  await page.locator('input[type=email]:visible,input[autocomplete=username]:visible,input[placeholder*="email" i]:visible').first().fill(email)
  await pwd.fill(password)
